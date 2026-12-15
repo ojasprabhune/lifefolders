@@ -57,6 +57,58 @@ pub struct StartedSession {
     pub title: String,
 }
 
+/// What a session is for: an existing sidequest, a new one made on the spot,
+/// a cadence, or a free label (a custom plan block). Shared by create_session
+/// and log_manual_session so both accept exactly the same targeting and both
+/// fail the same way when the target doesn't exist.
+async fn resolve_target(
+    state: &AppState,
+    task_id: Option<Uuid>,
+    new_task: Option<NewTask>,
+    cadence_id: Option<Uuid>,
+    label: Option<String>,
+) -> Result<(Option<Uuid>, Option<Uuid>, String), AppError> {
+    if let Some(cid) = cadence_id {
+        let row: Option<(String,)> = sqlx::query_as("SELECT name FROM cadences WHERE id = $1 AND active")
+            .bind(cid)
+            .fetch_optional(&state.pool)
+            .await?;
+        return Ok((None, Some(cid), row.ok_or(AppError::NotFound)?.0));
+    }
+    match (task_id, new_task) {
+        (Some(id), _) => {
+            let row: Option<(String,)> = sqlx::query_as(
+                "SELECT title FROM tasks WHERE id = $1 AND archived_at IS NULL",
+            )
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?;
+            Ok((Some(id), None, row.ok_or(AppError::NotFound)?.0))
+        }
+        (None, Some(nt)) => {
+            let req = TaskRequest {
+                title: nt.title,
+                category: nt.category,
+                due_date: nt.due_date,
+                due_time: None,
+                effort_minutes: nt.effort_minutes,
+                status: None,
+                is_exam: None,
+                note: None,
+                clear_due_date: false,
+            };
+            let task = tasks::create_task(state, &req).await?;
+            Ok((Some(task.id), None, task.title))
+        }
+        (None, None) => match label.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+            Some(l) => Ok((None, None, l.to_string())),
+            None => Err(AppError::BadRequest(
+                "task_id, cadence_id, new_task, or label required".into(),
+            )),
+        },
+    }
+}
+
 pub async fn create_session(
     State(state): State<AppState>,
     Json(body): Json<CreateFocus>,
@@ -65,48 +117,8 @@ pub async fn create_session(
         return Err(AppError::BadRequest("planned_minutes out of range".into()));
     }
 
-    let (task_id, cadence_id, title) = if let Some(cid) = body.cadence_id {
-        let row: Option<(String,)> = sqlx::query_as("SELECT name FROM cadences WHERE id = $1 AND active")
-            .bind(cid)
-            .fetch_optional(&state.pool)
-            .await?;
-        (None, Some(cid), row.ok_or(AppError::NotFound)?.0)
-    } else {
-        match (body.task_id, body.new_task) {
-            (Some(id), _) => {
-                let row: Option<(String,)> = sqlx::query_as(
-                    "SELECT title FROM tasks WHERE id = $1 AND archived_at IS NULL",
-                )
-                .bind(id)
-                .fetch_optional(&state.pool)
-                .await?;
-                (Some(id), None, row.ok_or(AppError::NotFound)?.0)
-            }
-            (None, Some(nt)) => {
-                let req = TaskRequest {
-                    title: nt.title,
-                    category: nt.category,
-                    due_date: nt.due_date,
-                    due_time: None,
-                    effort_minutes: nt.effort_minutes,
-                    status: None,
-                    is_exam: None,
-                    note: None,
-                    clear_due_date: false,
-                };
-                let task = tasks::create_task(&state, &req).await?;
-                (Some(task.id), None, task.title)
-            }
-            (None, None) => match body.label.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
-                Some(l) => (None, None, l.to_string()),
-                None => {
-                    return Err(AppError::BadRequest(
-                        "task_id, cadence_id, new_task, or label required".into(),
-                    ))
-                }
-            },
-        }
-    };
+    let (task_id, cadence_id, title) =
+        resolve_target(&state, body.task_id, body.new_task, body.cadence_id, body.label).await?;
 
     let started =
         open_session(&state, task_id, cadence_id, title, body.planned_minutes).await?;
@@ -145,6 +157,91 @@ pub(crate) async fn open_session(
     .fetch_one(&state.pool)
     .await?;
     Ok(StartedSession { session, title })
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LogFocus {
+    pub task_id: Option<Uuid>,
+    pub cadence_id: Option<Uuid>,
+    /// Same escape hatch as create_session's: a session for something that is
+    /// neither a sidequest nor a cadence.
+    pub label: Option<String>,
+    pub minutes: i32,
+    /// When the session started; left out, it is taken to have just ended
+    /// (started `minutes` ago). A manual log is always already over - the
+    /// live route is create_session + end_session.
+    pub started_at: Option<DateTime<Utc>>,
+}
+
+/// Log a focus session that already happened, without running the timer.
+/// Writes the same already-ended session row and the same `focus_session`
+/// timeline entry end_session writes, with the log's created_at set to when
+/// the session ended so it lands on the day it belongs to.
+pub async fn log_manual_session(
+    State(state): State<AppState>,
+    Json(body): Json<LogFocus>,
+) -> Result<Json<StartedSession>, AppError> {
+    if !(1..=600).contains(&body.minutes) {
+        return Err(AppError::BadRequest("minutes out of range".into()));
+    }
+    let now = Utc::now();
+    let duration = chrono::Duration::minutes(i64::from(body.minutes));
+    let started_at = body.started_at.unwrap_or(now - duration);
+    let ended_at = started_at
+        .checked_add_signed(duration)
+        .ok_or_else(|| AppError::BadRequest("invalid start time".into()))?;
+    if ended_at > now {
+        return Err(AppError::BadRequest("that session hasn't finished yet".into()));
+    }
+    let (task_id, cadence_id, title) =
+        resolve_target(&state, body.task_id, None, body.cadence_id, body.label).await?;
+    let label: Option<&str> = if task_id.is_none() && cadence_id.is_none() {
+        Some(&title)
+    } else {
+        None
+    };
+
+    let mut tx = state.pool.begin().await?;
+    let session: FocusSession = sqlx::query_as(&format!(
+        "INSERT INTO focus_sessions \
+         (task_id, cadence_id, label, planned_minutes, actual_minutes, started_at, ended_at, completed) \
+         VALUES ($1, $2, $3, $4, $4, $5, $6, true) \
+         RETURNING {SESSION_COLUMNS}"
+    ))
+    .bind(task_id)
+    .bind(cadence_id)
+    .bind(label)
+    .bind(body.minutes)
+    .bind(started_at)
+    .bind(ended_at)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let data = FocusSessionData {
+        session_id: session.id,
+        task_id: session.task_id,
+        cadence_id: session.cadence_id,
+        title: title.clone(),
+        planned_minutes: session.planned_minutes,
+        actual_minutes: body.minutes,
+        completed: true,
+    };
+    let log: crate::models::Log = sqlx::query_as(
+        "INSERT INTO logs (raw_input, parsed_type, data, created_at) \
+         VALUES ($1, 'focus_session', $2, $3) \
+         RETURNING id, created_at, raw_input, parsed_type, data",
+    )
+    .bind(format!("focus: {title}"))
+    .bind(serde_json::to_value(&data).unwrap())
+    .bind(ended_at)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    // Logging time does not retroactively check off a cadence or sidequest.
+    undo::begin(&state);
+    undo::record(&state, Effect::FocusLogged { session_id: session.id, log_id: log.id });
+    Ok(Json(StartedSession { session, title }))
 }
 
 /// The session still running, if there is one, so a page load can pick the

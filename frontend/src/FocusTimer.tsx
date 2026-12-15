@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listCadences, listTasks } from './api'
+import { listCadences, listTasks, logFocusSession } from './api'
 import { lastPanel } from './lastPanel'
 import type { Cadence, TaskWithCheckpoints } from './types'
 import {
@@ -53,6 +53,12 @@ export function FocusTimer() {
   const [summary, setSummary] = useState<FocusSummary | null>(null)
   const [error, setError] = useState('')
   const [confirmingStop, setConfirmingStop] = useState(false)
+  // Manual mode: log a session that already happened instead of running the
+  // timer. Same target pickers and minutes; the only extra is when it started
+  // (blank means it just ended).
+  const [manual, setManual] = useState(false)
+  const [startedAt, setStartedAt] = useState('')
+  const [savingManual, setSavingManual] = useState(false)
   // Set once, by the effect above, when the URL asked for a running timer. Held
   // rather than started inline because the task list has to have resolved
   // first, and cleared immediately so a re-render can't start a second one.
@@ -69,7 +75,7 @@ export function FocusTimer() {
     listTasks()
       .then((all) => {
         const open = all.filter((t) => t.status !== 'done')
-        setTasks(open)
+        setTasks(all)
         const pre = wanted.task
         if (pre && open.some((t) => t.id === pre)) {
           setTaskId(pre)
@@ -149,6 +155,33 @@ export function FocusTimer() {
           : { task_id: taskId, planned_minutes: minutes },
     )
 
+  const logManual = async () => {
+    if (savingManual) return
+    setError('')
+    setSavingManual(true)
+    try {
+      const saved = await logFocusSession({
+        ...(target === 'cadence'
+          ? { cadence_id: cadenceId }
+          : taskId === NEW_TASK
+            ? { label: newTitle.trim() }
+            : { task_id: taskId }),
+        minutes: manualMinutes,
+        ...(startedAt ? { started_at: new Date(startedAt).toISOString() } : {}),
+      })
+      window.dispatchEvent(new Event('life-log-created'))
+      if (!getFocusSession()) {
+        setSummary({ title: saved.title, planned: saved.planned_minutes, actual: saved.actual_minutes ?? 0, completed: saved.completed })
+        setMode('done')
+      }
+      setStartedAt('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'could not log it')
+    } finally {
+      setSavingManual(false)
+    }
+  }
+
   useEffect(() => {
     if (!pending || mode !== 'setup') return
     setPending(null)
@@ -171,6 +204,8 @@ export function FocusTimer() {
         ? newTitle.trim().length > 0
         : taskId.length > 0
 
+  const manualMinutes = custom === '' ? minutes : Number(custom)
+  const validManualMinutes = Number.isInteger(manualMinutes) && manualMinutes >= 1 && manualMinutes <= 600
   const paused = active !== null && active.pausedAtMs !== null
   const afk = active !== null && active.afkAtMs !== null
 
@@ -214,12 +249,12 @@ export function FocusTimer() {
               <label className="focus-block">
                 <span className="daily-label">sidequest</span>
                 <select className="focus-select" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
-                  {tasks.map((t) => (
+                  {tasks.filter((t) => manual || t.status !== 'done').map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.title}
                     </option>
                   ))}
-                  <option value={NEW_TASK}>+ new sidequest…</option>
+                  <option value={NEW_TASK}>{manual ? 'custom label…' : '+ new sidequest…'}</option>
                 </select>
               </label>
 
@@ -228,7 +263,8 @@ export function FocusTimer() {
                   className="entry-input"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="new sidequest title"
+                  aria-label={manual ? 'focus label' : 'new sidequest title'}
+                  placeholder={manual ? 'what did you work on?' : 'new sidequest title'}
                   autoFocus
                 />
               )}
@@ -275,9 +311,34 @@ export function FocusTimer() {
             </div>
           </div>
 
-          {error && <div className="focus-error">{error}</div>}
-          <button className="focus-start" onClick={() => void start()} disabled={!canStart}>
-            start {minutes}m
+          {manual && (
+            <label className="focus-block">
+              <span className="daily-label">start time (optional, defaults to ending now)</span>
+              <input
+                className="entry-input"
+                type="datetime-local"
+                value={startedAt}
+                onChange={(e) => setStartedAt(e.target.value)}
+              />
+            </label>
+          )}
+
+          {error && <div className="focus-error" role="alert">{error}</div>}
+          <button
+            className="focus-start"
+            onClick={() => void (manual ? logManual() : start())}
+            disabled={!canStart || savingManual || (manual && !validManualMinutes)}
+          >
+            {manual ? (savingManual ? 'saving…' : validManualMinutes ? `log ${manualMinutes}m` : 'enter 1–600 minutes') : `start ${minutes}m`}
+          </button>
+          <button className="filter" style={{ alignSelf: 'flex-start' }} disabled={savingManual} onClick={() => {
+            if (manual && tasks.find((t) => t.id === taskId)?.status === 'done') {
+              setTaskId(tasks.find((t) => t.status !== 'done')?.id ?? NEW_TASK)
+            }
+            setError('')
+            setManual((m) => !m)
+          }}>
+            {manual ? 'use the timer instead' : 'log one you already did'}
           </button>
         </div>
       )}

@@ -19,6 +19,7 @@ use crate::AppState;
 #[derive(Debug, Clone)]
 pub enum Effect {
     LogsCreated(Vec<Uuid>),
+    FocusLogged { session_id: Uuid, log_id: Uuid },
     LogUpdated(Log),
     LogsDeleted(Vec<Uuid>),
     TaskCreated(Uuid),
@@ -65,6 +66,18 @@ pub async fn undo_last(State(state): State<AppState>) -> Result<StatusCode, AppE
                         .execute(&state.pool)
                         .await?;
                 }
+            }
+            Effect::FocusLogged { session_id, log_id } => {
+                let mut tx = state.pool.begin().await?;
+                sqlx::query("DELETE FROM focus_sessions WHERE id = $1")
+                    .bind(session_id)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("UPDATE logs SET deleted_at = now() WHERE id = $1")
+                    .bind(log_id)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
             }
             Effect::LogUpdated(snapshot) => {
                 sqlx::query("UPDATE logs SET data = $2, raw_input = $3 WHERE id = $1")

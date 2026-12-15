@@ -584,6 +584,24 @@ export async function getActiveFocusSession(): Promise<StartedSession | null> {
   return (await check(res)).json()
 }
 
+// A session that already happened, entered after the fact - same endpoint
+// family as the timer, but the row arrives already ended and the timeline
+// entry is written on the spot, dated to when the session ended.
+export async function logFocusSession(body: {
+  task_id?: string
+  cadence_id?: string
+  label?: string
+  minutes: number
+  started_at?: string
+}): Promise<StartedSession> {
+  const res = await fetch(`${API}/api/focus-sessions/log`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...authHeaders() },
+    body: JSON.stringify(body),
+  })
+  return (await check(res)).json()
+}
+
 export async function pauseFocusSession(id: string): Promise<FocusSession> {
   const res = await fetch(`${API}/api/focus-sessions/${id}/pause`, {
     method: 'POST',
