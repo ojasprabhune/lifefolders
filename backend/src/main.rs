@@ -14,6 +14,7 @@ use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
 mod commands;
+mod cubing;
 mod daily;
 mod dayplan;
 mod focus;
@@ -229,6 +230,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/focus-sessions/{id}", delete(focus::delete_session))
         .route("/api/tasks/{id}/focus-sessions", get(focus::list_for_task))
         .route("/api/recap/send", post(recap::send))
+        .route("/api/cubing/events", get(cubing::list).post(cubing::add))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .layer(axum::extract::DefaultBodyLimit::max(60 * 1024 * 1024));
 
