@@ -25,6 +25,7 @@ pub struct Task {
     pub note: Option<String>,
     pub created_at: chrono::DateTime<Utc>,
     pub completed_at: Option<chrono::DateTime<Utc>>,
+    pub public: bool,
 }
 
 #[derive(Debug, Serialize, FromRow, Clone)]
@@ -37,7 +38,7 @@ pub struct Checkpoint {
 }
 
 pub(crate) const TASK_COLUMNS: &str =
-    "id, title, category, due_date, due_time, effort_minutes, status, is_exam, note, created_at, completed_at";
+    "id, title, category, due_date, due_time, effort_minutes, status, is_exam, note, created_at, completed_at, public";
 
 pub(crate) async fn open_tasks(state: &AppState) -> Result<Vec<Task>, AppError> {
     Ok(sqlx::query_as(&format!(
@@ -765,6 +766,8 @@ pub struct PatchTask {
     // log the correction twice.
     #[serde(default)]
     pub quiet: bool,
+    // Sent on its own: it changes who can see the sidequest, not the sidequest.
+    pub public: Option<bool>,
 }
 
 /// What a click in the sidequests panel did, worded the way the timeline
@@ -859,6 +862,17 @@ pub async fn patch_task(
     .fetch_optional(&state.pool)
     .await?;
     let existing = existing.ok_or(AppError::NotFound)?;
+    if let Some(public) = body.public {
+        let task: Task = sqlx::query_as(&format!(
+            "UPDATE tasks SET public = $2 WHERE id = $1 RETURNING {TASK_COLUMNS}"
+        ))
+        .bind(id)
+        .bind(public)
+        .fetch_one(&state.pool)
+        .await?;
+        *state.public_cache.lock().await = None;
+        return Ok(Json(Patched { task, history: None }));
+    }
     undo::begin(&state);
 
     let req = TaskRequest {
@@ -1219,6 +1233,7 @@ mod tests {
             note: None,
             created_at: chrono::Utc::now(),
             completed_at: None,
+            public: false,
         }
     }
 

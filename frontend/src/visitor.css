@@ -1,0 +1,189 @@
+/* The page people without the password see. It belongs to the main site
+   (black, small, lowercase, one dark blue), not to the app's themes, so
+   nothing here uses the theme variables. */
+
+html.visiting,
+html.visiting body {
+  background: #000;
+  color-scheme: dark;
+}
+
+.visitor {
+  --white: #ededed;
+  --grey: #8c8c8c;
+  --track: #0c1a4d;
+  --lit: #5b7cff;
+  max-width: 36rem;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 12vh 24px 28px;
+  display: flex;
+  flex-direction: column;
+  color: var(--white);
+  font: 400 16px/1.6 'neue-haas-grotesk-text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.visitor :is(h1, h2) { margin: 0; font: inherit; }
+.visitor :is(a, button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--grey);
+  text-decoration: none;
+  cursor: pointer;
+}
+.visitor :is(a, button):hover { color: var(--white); }
+.visitor :focus-visible { outline: 1px solid var(--white); outline-offset: 4px; }
+.visitor > h1 { margin-top: 3em; }
+.visitor > a { align-self: flex-start; }
+.visitor .visitor-foot { margin: auto auto 0; padding-top: 72px; }
+
+
+/* The dial: four flat layers at different depths, tipped by the pointer. */
+
+.dial {
+  position: relative;
+  width: min(100%, 480px);
+  aspect-ratio: 1;
+  margin: 40px auto 0;
+  perspective: 900px;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.dial-tilt {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+}
+.dial svg, .dial-read { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dial svg { overflow: visible; fill: none; }
+.dial-outer { transform: translateZ(-46px); }
+.dial-nights { transform: translateZ(0); }
+.dial-inner { transform: translateZ(34px); }
+.dial-read {
+  transform: translateZ(58px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--grey);
+  pointer-events: none;
+}
+.dial-read strong {
+  color: var(--white);
+  font: 500 34px/1.15 'neue-haas-grotesk-display', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  letter-spacing: -0.02em;
+  word-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+}
+.dial-read button { pointer-events: auto; color: var(--white); }
+
+.dial .tick { stroke: var(--track); }
+.dial .tick.hour { stroke: #34489a; }
+.dial text { fill: var(--grey); font-size: 11px; text-anchor: middle; dominant-baseline: middle; }
+.dial .now { stroke: var(--white); stroke-width: 1.5; }
+.dial .track { stroke: var(--track); stroke-width: 0.5; opacity: 0.55; }
+.dial .night {
+  stroke: var(--lit);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  opacity: var(--o);
+  animation: night-draw 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) var(--d) backwards;
+}
+.dial .night.on { stroke: var(--white); stroke-width: 2.4; opacity: 1; }
+@keyframes night-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+.dial .spin { stroke: var(--lit); stroke-width: 1; transform-origin: 0 0; animation: dial-spin 40s linear infinite; }
+.dial .spin.back { stroke: #34489a; animation-duration: 64s; animation-direction: reverse; }
+@keyframes dial-spin { to { transform: rotate(360deg); } }
+
+
+/* Sleep up, focus down, on the same selection as the dial. */
+
+.hours { display: flex; margin: 10px 0; }
+.hours > span { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.hours > span::before { content: ''; order: 1; width: 100%; height: 1px; margin: 3px 0; background: var(--track); }
+.hours i { position: relative; width: 2px; height: 64px; }
+.hours i + i { order: 2; height: 36px; }
+.hours i::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--h);
+  background: #34489a;
+  transform-origin: bottom;
+  animation: hour-rise 0.7s ease-out var(--d) backwards;
+}
+.hours i + i::after { inset: 0 0 auto; background: var(--lit); transform-origin: top; }
+.hours .on i::after { background: var(--white); }
+@keyframes hour-rise { from { transform: scaleY(0); } }
+.visitor .hours-note { display: flex; justify-content: space-between; margin: 0; font-size: 14px; color: var(--grey); }
+.visitor .dial + .hours-note { margin-top: 44px; }
+
+
+/* Cadences: one lit segment for every day it was done. */
+
+.rings { display: flex; flex-wrap: wrap; justify-content: center; gap: 32px 40px; margin-top: 72px; }
+.ring { width: 112px; text-align: center; font-size: 14px; color: var(--grey); }
+.ring h2 { color: var(--white); }
+.ring div { position: relative; margin-bottom: 10px; }
+.ring svg { display: block; width: 100%; fill: none; }
+.ring path { stroke: var(--track); stroke-width: 5; opacity: 0.45; }
+.ring path.due { opacity: 1; }
+.ring path.done { stroke: var(--lit); opacity: 1; }
+.ring strong {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--white);
+  font: 500 24px/1 'neue-haas-grotesk-display', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+
+/* Sidequests and albums. */
+
+.listing { margin-top: 72px; }
+.listing h2 { display: flex; justify-content: space-between; margin-bottom: 14px; }
+.listing :is(h2 span, small) { font-size: 14px; color: var(--grey); }
+.listing p { display: flex; align-items: center; gap: 14px; margin: 0; padding: 7px 0; }
+.listing p > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.listing p > span small { margin-left: 6px; }
+.listing .done > span { color: var(--grey); }
+.listing b { font-weight: 400; font-variant-numeric: tabular-nums; }
+.gauge { flex: none; width: 18px; fill: none; stroke: var(--track); stroke-width: 2.5; }
+.gauge .fill { stroke: var(--lit); }
+
+
+.visitor input {
+  width: 100%;
+  margin-top: 1.6em;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--grey);
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  color: var(--white);
+  font: inherit;
+}
+.visitor input:focus { border-color: var(--white); }
+.visitor-status { min-height: 1.6em; margin-top: 12px; color: var(--grey); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dial .night, .dial .spin, .hours i::after { animation: none; }
+  .dial-tilt { transform: none; }
+}
+
+/* The words have to fit inside the innermost ring. */
+@media (max-width: 480px) {
+  .dial { width: calc(100% + 40px); margin-inline: -20px; }
+  .dial-read { font-size: 12px; }
+  .dial-read strong { font-size: 25px; }
+  .dial text { font-size: 13px; }
+}

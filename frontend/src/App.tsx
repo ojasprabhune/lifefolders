@@ -7,7 +7,6 @@ import {
   listLogs,
   listTasks,
   listWishlist,
-  setToken,
   transcribe,
   undoLast,
 } from './api'
@@ -56,6 +55,7 @@ import { Sleep } from './Sleep'
 import { SleepReminder } from './SleepReminder'
 import { Tasks } from './Tasks'
 import { Travel } from './Travel'
+import { Visitor } from './Visitor'
 import { Wishlist } from './Wishlist'
 import { KeyboardNav } from './keyboardNav'
 import { HISTORY_EVENT, type HistoryEvent } from './history'
@@ -295,7 +295,7 @@ export default function App() {
     return () => window.removeEventListener('life-clock-pref-changed', onChange)
   }, [])
 
-  if (!authed) return <Gate onUnlock={() => setAuthed(true)} />
+  if (!authed) return <Visitor onUnlock={() => setAuthed(true)} />
 
   // Guide, focus and the walls stay full-page swaps - guide isn't a domain,
   // focus is a full-screen timer you're meant to leave (the pill covers "away
@@ -422,33 +422,6 @@ function BackendNotice() {
     <div className="backend-notice" ref={ref}>
       <span className="backend-notice-dot" />
       waking up the server… {state.secondsLeft}s
-    </div>
-  )
-}
-
-function Gate({ onUnlock }: { onUnlock: () => void }) {
-  const [value, setValue] = useState('')
-
-  const submit = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter' || !value.trim()) return
-    setToken(value.trim())
-    onUnlock()
-  }
-
-  return (
-    <div className="app">
-      <header>
-        <Brand />
-      </header>
-      <input
-        className="entry-input"
-        type="password"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={submit}
-        placeholder="password"
-        autoFocus
-      />
     </div>
   )
 }

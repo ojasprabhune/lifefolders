@@ -147,6 +147,8 @@ export interface Task {
   note: string | null
   created_at: string
   completed_at: string | null
+  // Shown by name to people without the password.
+  public: boolean
 }
 
 export interface TaskCheckpoint {
@@ -181,6 +183,8 @@ export interface Cadence extends CadenceSchedule {
   name: string
   anchor_date: string
   active: boolean
+  // Shown to people without the password.
+  public: boolean
   created_at: string
 }
 

@@ -109,6 +109,7 @@ export function optimisticTask(
     note: parsed.note,
     created_at: createdAt,
     completed_at: null,
+    public: false,
     // An exam's spaced-review checkpoints are generated server-side; they turn
     // up with the refresh a moment later rather than being guessed at here.
     checkpoints: [],

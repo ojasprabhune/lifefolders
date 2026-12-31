@@ -7439,3 +7439,11 @@ html.assembling::-webkit-scrollbar {
     animation: none;
   }
 }
+
+.cadence-public {
+  margin-left: auto;
+}
+
+.task-public {
+  align-self: flex-start;
+}

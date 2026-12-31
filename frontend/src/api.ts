@@ -199,6 +199,33 @@ async function check(res: Response): Promise<Response> {
   return res
 }
 
+/** The only data anyone can read without the password. The server picks it: see public.rs. */
+export interface PublicView {
+  today: string
+  nights: { night_date: string; sleep_start: string; sleep_end: string; duration_min: number }[]
+  cadences: (Pick<CadenceCompletions, 'dates' | 'due_dates' | 'current_streak' | 'unit'> & { name: string })[]
+  days: { date: string; done: number; focus_min: number }[]
+  tasks: Pick<Task, 'title' | 'status'>[]
+  albums: { title: string; artist: string; rating: number }[]
+}
+
+export async function getPublicView(): Promise<PublicView> {
+  const res = await fetch(`${API}/api/public`)
+  if (!res.ok) throw new Error(`request failed (${res.status})`)
+  return res.json()
+}
+
+/** Keeps the password only if the server accepts it. Throws if the server can't be reached. */
+export async function logIn(password: string): Promise<boolean> {
+  // A header can't carry anything else, so it can't be right.
+  if (!/^[\x20-\x7e]+$/.test(password)) return false
+  const res = await fetch(`${API}/api/wishlist`, { headers: { authorization: `Bearer ${password}` } })
+  if (res.status === 401) return false
+  if (!res.ok) throw new Error(`request failed (${res.status})`)
+  setToken(password)
+  return true
+}
+
 export async function createLog(rawText: string, forDate?: string): Promise<CreateResponse> {
   const res = await fetch(`${API}/api/logs`, {
     method: 'POST',
@@ -452,6 +479,7 @@ export async function patchTask(
     is_exam: boolean
     note: string
     quiet: boolean
+    public: boolean
   }>,
 ): Promise<Task & { history: Log | null }> {
   const res = await fetch(`${API}/api/tasks/${id}`, {
@@ -515,7 +543,7 @@ export async function createCadence(
 
 export async function patchCadence(
   id: string,
-  body: Partial<{ name: string } & CadenceSchedule>,
+  body: Partial<{ name: string; public: boolean } & CadenceSchedule>,
 ): Promise<Cadence> {
   const res = await fetch(`${API}/api/cadences/${id}`, {
     method: 'PATCH',

@@ -450,6 +450,14 @@ function Manage({ cadences, onChange }: { cadences: Cadence[]; onChange: () => v
               </button>
             </span>
             <button
+              className={`filter cadence-public ${h.public ? 'active' : ''}`}
+              aria-pressed={h.public}
+              title={h.public ? 'anyone can see this one' : 'only you can see this one'}
+              onClick={() => void patchCadence(h.id, { public: !h.public }).catch(() => {}).then(onChange)}
+            >
+              {h.public ? 'public' : 'private'}
+            </button>
+            <button
               className="delete-btn"
               onClick={() => void remove(h.id)}
               aria-label="archive cadence"

@@ -1259,6 +1259,14 @@ function TaskRow({
             }}
           />
           {noteDraft !== (task.note ?? '') && <span className="task-note-hint">unsaved</span>}
+          <button
+            className={`filter task-public ${task.public ? 'active' : ''}`}
+            aria-pressed={task.public}
+            title={task.public ? 'anyone can see this one' : 'only you can see this one'}
+            onClick={() => void patchTask(task.id, { public: !task.public }).catch(() => {}).then(onRefresh)}
+          >
+            {task.public ? 'public' : 'private'}
+          </button>
         </div>
         {task.is_exam && task.checkpoints.length > 0 && (
           <div className="task-checkpoint-dates">

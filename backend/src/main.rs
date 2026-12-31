@@ -25,6 +25,7 @@ mod cadences;
 mod learning;
 mod models;
 mod music;
+mod public;
 mod rank;
 mod routes;
 mod search;
@@ -63,6 +64,7 @@ pub struct AppState {
     pub gcal: Option<GcalConfig>,
     pub recap: Option<RecapConfig>,
     pub last_action: Arc<Mutex<Vec<undo::Effect>>>,
+    pub public_cache: public::PublicCache,
 }
 
 async fn require_auth(State(state): State<AppState>, req: Request, next: Next) -> Response {
@@ -159,6 +161,7 @@ async fn main() -> anyhow::Result<()> {
         gcal,
         recap,
         last_action,
+        public_cache: Default::default(),
     };
 
     let api = Router::new()
@@ -236,6 +239,8 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .route("/health", get(routes::health))
+        // Open to anyone, read-only. See public.rs for exactly what it shows.
+        .route("/api/public", get(public::view))
         // Ended via navigator.sendBeacon on tab close, which cannot send the
         // bearer header, so this route sits outside require_auth and checks the
         // token itself (header or body).

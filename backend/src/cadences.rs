@@ -21,11 +21,12 @@ pub struct Cadence {
     pub weekdays: Vec<i16>,
     pub anchor_date: NaiveDate,
     pub active: bool,
+    pub public: bool,
     pub created_at: DateTime<Utc>,
 }
 
 const CADENCE_COLUMNS: &str =
-    "id, name, interval_unit, interval_n, weekdays, anchor_date, active, created_at";
+    "id, name, interval_unit, interval_n, weekdays, anchor_date, active, public, created_at";
 
 /// When a cadence is meant to happen. Every N days, or every N weeks on a set
 /// of weekdays - an empty weekday set means "once anywhere inside that week",
@@ -319,6 +320,7 @@ pub struct PatchCadence {
     pub interval_unit: Option<String>,
     pub interval_n: Option<i32>,
     pub weekdays: Option<Vec<i16>>,
+    pub public: Option<bool>,
 }
 
 pub async fn patch_cadence(
@@ -351,7 +353,8 @@ pub async fn patch_cadence(
     let rescheduled = unit != existing.interval_unit || n != existing.interval_n;
     let cadence: Cadence = sqlx::query_as(&format!(
         "UPDATE cadences SET name = $2, interval_unit = $3, interval_n = $4, weekdays = $5, \
-            anchor_date = CASE WHEN $6 THEN CURRENT_DATE ELSE anchor_date END \
+            anchor_date = CASE WHEN $6 THEN CURRENT_DATE ELSE anchor_date END, \
+            public = COALESCE($7, public) \
          WHERE id = $1 AND active RETURNING {CADENCE_COLUMNS}"
     ))
     .bind(id)
@@ -360,8 +363,13 @@ pub async fn patch_cadence(
     .bind(n)
     .bind(&weekdays)
     .bind(rescheduled)
+    .bind(body.public)
     .fetch_one(&state.pool)
     .await?;
+    // So turning one off takes it down now, not when the saved answer runs out.
+    if body.public.is_some() {
+        *state.public_cache.lock().await = None;
+    }
     Ok(Json(cadence))
 }
 
@@ -413,7 +421,7 @@ fn window(q: &CompletionsQuery) -> (i64, i32, NaiveDate, NaiveDate) {
     (days, offset, today, today - Duration::days(days + 8))
 }
 
-fn summarize(
+pub(crate) fn summarize(
     cadence: &Cadence,
     all: BTreeSet<NaiveDate>,
     days: i64,
@@ -757,6 +765,7 @@ mod tests {
             weekdays: vec![],
             anchor_date: day(0),
             active: true,
+            public: false,
             created_at: chrono::Utc::now(),
         };
         assert_eq!(Schedule::of(&c).every, 1);

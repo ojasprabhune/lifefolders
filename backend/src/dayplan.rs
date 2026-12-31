@@ -1218,6 +1218,7 @@ mod tests {
             note: None,
             created_at: chrono::Utc::now(),
             completed_at: None,
+            public: false,
         }
     }
 
